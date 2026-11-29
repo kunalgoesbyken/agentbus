@@ -3,6 +3,19 @@
 All notable changes to AgentBus. Full notes for each release are on the
 [releases page](https://github.com/staysup/agentbus/releases).
 
+## Unreleased
+
+### Fixed
+- **A turn you started is no longer lost when your machine sleeps** (#183). If your machine slept, or
+  control stalled, for more than the 30 s lease while a turn ran, control found the lease run out
+  the moment it woke and ended the turn `runner_lost`, though control and its runner both came
+  back and nobody was lost. The runner then stopped the agent, and the turn's edits got no
+  changeset. Control now sees that its own run had a gap, more than half a lease since it last
+  touched its queue, and adds that time to the lease of every attempt that still had one before it
+  judges any, as it already did when it starts. A runner that stops answering still loses its
+  turn, once control has run for what its lease had left. A runner whose own machine sleeps while
+  control runs still does, since control cannot tell it from a dead one.
+
 ## 0.6.12 (2026-12-07)
 
 ### Security
