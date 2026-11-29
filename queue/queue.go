@@ -761,6 +761,7 @@ type Queue struct {
 
 	mu   sync.Mutex
 	subs map[chan struct{}]struct{}
+	txMu sync.Mutex
 	// applyMu makes Apply's read of a session's applies and its new job
 	// one step. One process keeps a queue (the record's lock says so).
 	applyMu sync.Mutex
@@ -984,6 +985,8 @@ func (c committed) Unwrap() error { return c.err }
 // tx runs f in one transaction. An error rolls it back, except committed,
 // which commits and then returns the error it wraps.
 func (q *Queue) tx(f func(*sql.Tx) error) error {
+	q.txMu.Lock()
+	defer q.txMu.Unlock()
 	tx, err := q.db.Begin()
 	if err != nil {
 		return fmt.Errorf("queue: begin: %w", err)
