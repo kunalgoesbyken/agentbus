@@ -5,6 +5,7 @@ import (
 	"errors"
 	"io/fs"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"reflect"
 	"slices"
@@ -304,4 +305,33 @@ func TestForkOfAnOverlayIsFrozenAtTheCall(t *testing.T) {
 		t.Fatalf("not an overlay: %+v", s)
 	}
 	forkFrozenAtTheCall(t, s)
+}
+
+// The overlay's Base holds the files the copy backend's Base holds: the work,
+// by the repo rules, never the folder's ignored build output.
+func TestOverlayBaseHoldsTheWorkOnly(t *testing.T) {
+	overlayOK(t)
+	if _, err := exec.LookPath("git"); err != nil {
+		t.Skip("no git on PATH")
+	}
+	src := t.TempDir()
+	commitIn(t, src, map[string]string{".gitignore": "dist/\n__pycache__/\n", "app.py": "v1\n"})
+	forceAdd(t, src, map[string]string{"dist/index.js": "d1\n"})
+	fixture(t, src, map[string]string{"dist/other.js": "o\n", "__pycache__/app.pyc": "p\n", "node_modules/pkg/index.js": "i\n"})
+	age(t, src)
+	_, s := open(t, Overlay, src)
+	rec, err := readLower(s)
+	if err != nil {
+		t.Fatal(err)
+	}
+	snap, err := s.trees().flatten(rec.Tree.Root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, want := snap.Paths(), []string{".gitignore", "app.py", "dist/index.js"}; !reflect.DeepEqual(got, want) {
+		t.Fatalf("the Base holds %v, want %v", got, want)
+	}
+	if rec.Files != 3 {
+		t.Fatalf("the Base counts %d files, want 3", rec.Files)
+	}
 }
