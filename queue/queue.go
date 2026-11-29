@@ -7,7 +7,8 @@
 // is made, so its first turn opens that session. Every call a runner makes after
 // take names its attempt id and number, and a call for an attempt that is not
 // the job's current one is refused (fencing). Lease expiry is decided on this
-// process's clock.
+// process's clock, and the time control was away, from a restart or a gap in
+// its run, is no runner's fault (RenewLeases, ExtendLeasesWhenAway).
 //
 // The lost-runner rule: a lease that expires while the attempt is taken puts
 // the job back in the queue, and the next take makes a new attempt. A lease
@@ -761,6 +762,16 @@ type Queue struct {
 
 	mu   sync.Mutex
 	subs map[chan struct{}]struct{}
+	// awayLease is the lease control asked the queue to cover its gaps for
+	// (ExtendLeasesWhenAway); zero: not asked. touched is the wall time, in
+	// nanoseconds, at which the last committed transaction began. Both are
+	// under mu.
+	awayLease time.Duration
+	touched   int64
+	// txMu holds one transaction from its begin to its end, so touched, which a
+	// transaction sets when it begins and puts back if it rolls back, is never
+	// read by the next one in between.
+	txMu sync.Mutex
 	// applyMu makes Apply's read of a session's applies and its new job
 	// one step. One process keeps a queue (the record's lock says so).
 	applyMu sync.Mutex
@@ -984,11 +995,28 @@ func (c committed) Unwrap() error { return c.err }
 // tx runs f in one transaction. An error rolls it back, except committed,
 // which commits and then returns the error it wraps.
 func (q *Queue) tx(f func(*sql.Tx) error) error {
+	q.txMu.Lock()
+	defer q.txMu.Unlock()
 	tx, err := q.db.Begin()
 	if err != nil {
 		return fmt.Errorf("queue: begin: %w", err)
 	}
 	defer func() { _ = tx.Rollback() }()
+	began := q.now()
+	before, err := q.extendIfAway(tx, began)
+	if err != nil {
+		q.touch(before)
+		return err
+	}
+	// Until the commit is through, the transaction may still roll back, and its
+	// extension with it: then the next one measures from where this one found
+	// the queue.
+	done := false
+	defer func() {
+		if !done {
+			q.touch(before)
+		}
+	}()
 	ferr := f(tx)
 	var keep committed
 	if ferr != nil && !errors.As(ferr, &keep) {
@@ -997,10 +1025,64 @@ func (q *Queue) tx(f func(*sql.Tx) error) error {
 	if err := tx.Commit(); err != nil {
 		return fmt.Errorf("queue: commit: %w", err)
 	}
+	done = true
 	if ferr != nil {
 		return keep.err
 	}
 	return nil
+}
+
+// ExtendLeasesWhenAway asks the queue to notice when control itself was not
+// running, and to take that time off the leases, as RenewLeases does when
+// control starts. Control calls it once, after RenewLeases, with the lease it
+// serves, the longest it hands out. From then on a transaction that begins more
+// than half a lease after the previous one began adds the gap to the lease of
+// every taken or running attempt that had not run out by then (extendIfAway).
+// Control touches the queue every second (its sweep, the runners' takes), so a
+// gap that long is a machine that slept or a control that stalled, and no
+// runner could heartbeat in it. A queue nobody asked judges every lease as it
+// stands.
+func (q *Queue) ExtendLeasesWhenAway(lease time.Duration) {
+	at := nanos(q.now())
+	q.mu.Lock()
+	q.awayLease, q.touched = lease, at
+	q.mu.Unlock()
+}
+
+// touch sets the wall time at which the last transaction began, in nanoseconds,
+// as a lease is: the monotonic clock of time.Now stops while a machine sleeps on
+// Linux and macOS, so Time.Sub would read no gap. A transaction that held the
+// queue for long counts as time away too, as no runner's call could be heard
+// meanwhile.
+func (q *Queue) touch(at int64) {
+	q.mu.Lock()
+	q.touched = at
+	q.mu.Unlock()
+}
+
+// extendIfAway is the head of every transaction (tx): when control was away
+// (ExtendLeasesWhenAway) it adds the gap to the leases, in this same
+// transaction, so no call finds a lease run out that only control's absence ran
+// out. An attempt whose lease had run out when the last transaction began stays
+// out: its runner was already silent. What an attempt keeps is what its lease
+// had left then, a lease at most, so a runner that is gone loses its attempt when
+// the time control ran has used that up, whatever the clock did meanwhile. A
+// clock that stepped back is no gap. It says what the queue was touched at
+// before, for tx to put back if it rolls back.
+func (q *Queue) extendIfAway(tx *sql.Tx, began time.Time) (before int64, err error) {
+	q.mu.Lock()
+	lease, last := q.awayLease, q.touched
+	q.touched = nanos(began)
+	q.mu.Unlock()
+	gap := nanos(began) - last
+	if lease == 0 || gap <= int64(lease/2) {
+		return last, nil
+	}
+	if _, err := tx.Exec(`UPDATE attempts SET lease_until = ? + MIN(lease_until - ?, ?) WHERE state IN ('taken','running') AND finish_hash IS NULL
+		AND lease_until > ?`, nanos(began), last, int64(lease), last); err != nil {
+		return last, fmt.Errorf("queue: write attempt: %w", err)
+	}
+	return last, nil
 }
 
 // RegisterRunner enrolls a runner in team, with the hash of its token and
@@ -1970,6 +2052,8 @@ func (q *Queue) Sweep() (int, error) {
 // running out would: nothing was spent, and its runner, retrying its start,
 // is told it is no longer current, so the next take runs the job now, not a
 // lease later, and a runner that left with it holds nothing (runner/lease.go).
+// How long it was away is not known then. A gap in control's own run is
+// (ExtendLeasesWhenAway), and gives back exactly that.
 func (q *Queue) RenewLeases(lease time.Duration) (int, error) {
 	var n int64
 	err := q.tx(func(tx *sql.Tx) error {

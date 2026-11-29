@@ -52,6 +52,15 @@ All notable changes to AgentBus. Full notes for each release are on the
   lost it gets the fresh process's copy back on its next turn. `history.shortened` carries
   `head_tokens`, the size of what is never shortened. `tools/budgetcheck` shows per turn whether
   the context is still there.
+- **A turn is not failed `runner_lost` because control was asleep.** When the machine slept, or
+  control stalled, for more than the 30 s lease while a turn ran, control found the lease run out
+  as soon as it woke and failed the turn, though control and its runner both came back and nobody
+  was lost. The runner then stopped the agent and the turn's edits had no changeset. Control now
+  sees that its own run had a gap, more than half a lease since it last touched its queue, and
+  adds that time to the leases of the attempts that still had one before it judges any, the rule
+  it already had when it starts. A runner that stops answering still loses its turn, once control
+  has run for what its lease had left. A runner whose own machine sleeps while control runs still
+  does, since control cannot tell it from a dead one.
 
 ### Removed
 - **The on over one turn, and `delivery` on `POST /api/v0/turns`.** Both answer 410 with a message
