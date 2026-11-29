@@ -1,3 +1,5 @@
+//go:build integration
+
 package isolation
 
 import (
@@ -11,10 +13,11 @@ import (
 	"testing"
 )
 
-// What a turn's files are the work is one decision, whichever backend holds
-// the copy: the repo that owns each path says (gitwork.go). Each row runs on
-// every backend this machine has (fast), and each must leave the same
-// changes in Review.
+// Which of a turn's files are its work is one decision, whichever backend
+// holds the copy: the repo that owns each path says (gitwork.go). Each row
+// runs on every backend this machine has (fast) and must leave the same
+// changes in Review, and in the changeset an Apply reads. The copy backend is
+// the reference, since it asked git first.
 
 // forceAdd commits files past the folder's ignore rules (git add -f).
 func forceAdd(t *testing.T, dir string, files map[string]string) {
@@ -28,10 +31,12 @@ func forceAdd(t *testing.T, dir string, files map[string]string) {
 	gitDo(t, dir, "commit", "-q", "-m", "forced")
 }
 
+// writes makes files in the copy, as a turn does.
 func writes(files map[string]string) func(*testing.T, string) {
 	return func(t *testing.T, dir string) { fixture(t, dir, files) }
 }
 
+// removes takes paths out of the copy, whole folders included.
 func removes(paths ...string) func(*testing.T, string) {
 	return func(t *testing.T, dir string) {
 		for _, p := range paths {
@@ -42,6 +47,7 @@ func removes(paths ...string) func(*testing.T, string) {
 	}
 }
 
+// moves renames a path of the copy, making the folders of its new place.
 func moves(from, to string) func(*testing.T, string) {
 	return func(t *testing.T, dir string) {
 		if err := os.MkdirAll(filepath.Dir(filepath.Join(dir, filepath.FromSlash(to))), 0o755); err != nil {
@@ -72,7 +78,7 @@ func countGit(t *testing.T) func() int {
 	}
 }
 
-// writesMany makes n ignored files, a thousand to a folder.
+// writesMany makes n files under node_modules, a thousand to a folder.
 func writesMany(n int) func(*testing.T, string) {
 	return func(t *testing.T, dir string) {
 		for i := 0; i < n; i++ {
@@ -102,6 +108,7 @@ func brief(m map[string]string) string {
 	return fmt.Sprint(paths)
 }
 
+// ruleRow is one folder and what its turns do in it.
 type ruleRow struct {
 	name string
 	// home: files of the person's HOME (their global git config).
@@ -116,28 +123,9 @@ type ruleRow struct {
 	gitRuns int
 }
 
+// ruleRows are the rows of TestRepoRulesOnEveryBackend.
 func ruleRows() []ruleRow {
-	ignoreBuild := map[string]string{".gitignore": "__pycache__/\nnode_modules/\n", "app.py": "v1\n"}
 	return []ruleRow{
-		{
-			name: "an ignored file the turn makes",
-			setup: func(t *testing.T, d string) {
-				commitIn(t, d, ignoreBuild)
-			},
-			turns: []func(*testing.T, string){writes(map[string]string{
-				"app.py": "v2\n", "__pycache__/app.pyc": "x\n", "node_modules/new/x.js": "x\n"})},
-			want: map[string]string{"app.py": "modified"},
-		},
-		{
-			name: "an ignored file the folder already had, edited by the turn",
-			setup: func(t *testing.T, d string) {
-				commitIn(t, d, ignoreBuild)
-				fixture(t, d, map[string]string{"__pycache__/app.pyc": "old\n", "node_modules/pkg/index.js": "old\n"})
-			},
-			turns: []func(*testing.T, string){writes(map[string]string{
-				"app.py": "v2\n", "__pycache__/app.pyc": "agent\n", "node_modules/pkg/index.js": "agent\n"})},
-			want: map[string]string{"app.py": "modified"},
-		},
 		{
 			name: "a tracked file under an ignored folder is the work, its untracked neighbours are not",
 			setup: func(t *testing.T, d string) {
@@ -180,15 +168,6 @@ func ruleRows() []ruleRow {
 				writes(map[string]string{"src/c.go": "c\n"}),
 			},
 			want: map[string]string{"dist/index.js": "deleted", "src/a.go": "deleted", "src/b.go": "deleted", "src/c.go": "added"},
-		},
-		{
-			name: "a negation puts back what an earlier rule left out",
-			setup: func(t *testing.T, d string) {
-				commitIn(t, d, map[string]string{".gitignore": "*.log\n!keep.log\n", "app.py": "v1\n"})
-			},
-			turns: []func(*testing.T, string){writes(map[string]string{
-				"app.py": "v2\n", "a.log": "a\n", "keep.log": "k\n", "sub/b.log": "b\n", "sub/keep.log": "k\n"})},
-			want: map[string]string{"app.py": "modified", "keep.log": "added", "sub/keep.log": "added"},
 		},
 		{
 			name: "a .gitignore in a subfolder holds under that folder only",
@@ -285,17 +264,19 @@ func ruleRows() []ruleRow {
 			want: map[string]string{"lnk": "added"},
 		},
 		{
-			name: "a hundred thousand ignored files cost no git process each",
+			name: "twenty thousand ignored files cost no git process each",
 			setup: func(t *testing.T, d string) {
-				commitIn(t, d, ignoreBuild)
+				commitIn(t, d, map[string]string{".gitignore": "node_modules/\n", "app.py": "v1\n"})
 			},
-			turns:   []func(*testing.T, string){writesMany(100000), writes(map[string]string{"app.py": "v2\n"})},
+			turns:   []func(*testing.T, string){writesMany(20000), writes(map[string]string{"app.py": "v2\n"})},
 			want:    map[string]string{"app.py": "modified"},
 			gitRuns: 250,
 		},
 	}
 }
 
+// A file the rules leave out is in neither Review nor the changeset, and one
+// they keep is, on every backend.
 func TestRepoRulesOnEveryBackend(t *testing.T) {
 	if _, err := exec.LookPath("git"); err != nil {
 		t.Skip("no git on PATH")

@@ -21,5 +21,5 @@ jobs:
           cache: true
       - name: control, overlay really mounts as root
         run: sudo env "PATH=$PATH" "HOME=$HOME" go test -count=1 -v -run 'TestOverlayRoundTrip' ./isolation
-      - name: the rows, on copy and overlay
-        run: sudo env "PATH=$PATH" "HOME=$HOME" go test -count=1 -v -run 'TestRepoRulesOnEveryBackend|TestIgnoredOutputIsNotTheWorkOnAnyBackend|TestKindsOfFolder$|TestOverlayBaseHoldsTheWorkOnly' ./isolation
+      - name: the rows and the overlay tests, on copy and overlay
+        run: sudo env "PATH=$PATH" "HOME=$HOME" go test -count=1 -v -tags integration -run 'TestRepoRulesOnEveryBackend|TestIgnoredOutputIsNotTheWorkOnAnyBackend|TestKindsOfFolder$|TestOverlayBaseHoldsTheWorkOnly|TestOverlayCheckpoint|TestOverlayNeedsGitToOpen' ./isolation
