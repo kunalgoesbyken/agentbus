@@ -20,6 +20,18 @@ import (
 // them, for longer than an attempt's lease. The running turn must still end
 // as the agent ended it.
 func TestTurnSurvivesControlAndRunnerBeingStopped(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		stop time.Duration
+	}{
+		{"10s, inside the lease", 10 * time.Second},
+		{"past the lease", jobs.Lease + 5*time.Second},
+	} {
+		t.Run(tc.name, func(t *testing.T) { turnSurvivesStop(t, tc.stop) })
+	}
+}
+
+func turnSurvivesStop(t *testing.T, stop time.Duration) {
 	bin := built(t)
 	v, url := newVendor(t)
 	wait := filepath.Join(t.TempDir(), "go")
@@ -81,7 +93,7 @@ func TestTurnSurvivesControlAndRunnerBeingStopped(t *testing.T) {
 	syscall.Kill(-upPID, syscall.SIGSTOP)
 	syscall.Kill(-runnerPID, syscall.SIGSTOP)
 	t.Cleanup(cont)
-	time.Sleep(jobs.Lease + 5*time.Second)
+	time.Sleep(stop)
 	cont()
 	if err := os.WriteFile(wait, nil, 0o600); err != nil {
 		t.Fatal(err)
@@ -91,7 +103,7 @@ func TestTurnSurvivesControlAndRunnerBeingStopped(t *testing.T) {
 		if st, why := state(); st == "finished" {
 			return
 		} else if st == "failed" || st == "stopped" {
-			t.Fatalf("the turn ended %s after control and its runner were stopped for %s and then went on: %s", st, jobs.Lease+5*time.Second, why)
+			t.Fatalf("the turn ended %s after control and its runner were stopped for %s and then went on: %s", st, stop, why)
 		}
 	}
 	t.Fatal("the turn did not end")
