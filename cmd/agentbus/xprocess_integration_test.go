@@ -110,6 +110,8 @@ type xproc struct {
 	// agentEnv is added to every runner's environment, for the fake agent:
 	// AGENTBUS_FAKE_* knobs a test sets before it adds a runner.
 	agentEnv []string
+	// pids is the process id of each process spawn started, by its tag.
+	pids map[string]int
 }
 
 // startServer builds the binary, starts agentbus server in its own process and
@@ -232,6 +234,10 @@ func (x *xproc) spawn(t *testing.T, tag string, args, env []string, ready *regex
 	if err := cmd.Start(); err != nil {
 		t.Fatal(err)
 	}
+	if x.pids == nil {
+		x.pids = map[string]int{}
+	}
+	x.pids[tag] = cmd.Process.Pid
 	done := make(chan struct{})
 	t.Cleanup(func() {
 		_ = cmd.Process.Signal(syscall.SIGTERM)
