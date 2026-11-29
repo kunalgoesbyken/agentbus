@@ -995,8 +995,6 @@ func (c committed) Unwrap() error { return c.err }
 // tx runs f in one transaction. An error rolls it back, except committed,
 // which commits and then returns the error it wraps.
 func (q *Queue) tx(f func(*sql.Tx) error) error {
-	q.txMu.Lock()
-	defer q.txMu.Unlock()
 	tx, err := q.db.Begin()
 	if err != nil {
 		return fmt.Errorf("queue: begin: %w", err)
