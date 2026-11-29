@@ -44,6 +44,16 @@ All notable changes to AgentBus. Full notes for each release are on the
   use up its tree. A delivery past a cap is not made; `delivery.refused` in its session says why.
 
 ### Fixed
+- **An overlay copy no longer records what git ignores as the turn's work** (#N). On Linux, where a
+  Copy workspace is an overlay mount, a turn that ran `npm install`, `pytest` or `cargo build` put
+  `node_modules/`, `__pycache__/` and `target/` into Review, and Apply wrote them into your folder.
+  Apply also refused the whole turn when your own tools had rewritten one of those files meanwhile,
+  so a real source edit was not applied. The copy now asks git which files are the work, as a Copy
+  workspace on macOS does: a tracked file always is, and your `.gitignore` files, `.git/info/exclude`,
+  `core.excludesFile` and the built-in list decide the rest. Like a Copy workspace, it needs git on
+  your `PATH` to open, and it has no limit of 200,000 files. A session made before this keeps what it
+  recorded; start a new session for the full effect. The `git` isolation setting still records
+  ignored output.
 - **A shortened session keeps its standing rules.** When the history budget summarised a Claude
   Code session's first turn, the summary also replaced the context Claude Code puts in that
   message: `~/.claude/CLAUDE.md`, the memory index and the repo's `AGENTS.md`. The session then ran

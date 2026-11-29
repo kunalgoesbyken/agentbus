@@ -96,13 +96,16 @@ func (s *Space) copyWork(ctx context.Context) (*gitWork, error) {
 			tops = append(tops, f.Name)
 		}
 	}
-	return s.newWork(ctx, s.Dir, tops, func(top string) string {
-		d := s.folderGitDir(top)
-		if fi, err := os.Stat(d); err == nil && fi.IsDir() {
-			return d
-		}
-		return ""
-	})
+	return s.newWork(ctx, s.Dir, tops, s.savedGit)
+}
+
+// savedGit is the git folder saveFolderGit kept for the folder at top, or "".
+func (s *Space) savedGit(top string) string {
+	d := s.folderGitDir(top)
+	if fi, err := os.Stat(d); err == nil && fi.IsDir() {
+		return d
+	}
+	return ""
 }
 
 // errIndex: a repo's index is there but git could not read it, so what the
