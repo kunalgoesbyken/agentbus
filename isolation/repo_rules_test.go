@@ -89,6 +89,19 @@ func writesMany(n int) func(*testing.T, string) {
 	}
 }
 
+// brief is m as a line, its first twenty paths when it holds more.
+func brief(m map[string]string) string {
+	var paths []string
+	for p, c := range m {
+		paths = append(paths, p+":"+c)
+	}
+	sort.Strings(paths)
+	if len(paths) > 20 {
+		return fmt.Sprintf("%d paths, among them %v", len(paths), paths[:20])
+	}
+	return fmt.Sprint(paths)
+}
+
 type ruleRow struct {
 	name string
 	// home: files of the person's HOME (their global git config).
@@ -137,14 +150,14 @@ func ruleRows() []ruleRow {
 			want: map[string]string{"dist/index.js": "modified"},
 		},
 		{
-			name: "a tracked file under a built-in folder is the work, a new one beside it is not",
+			name: "a tracked build folder is the work, new files in it too, and the other built-in folders stay out",
 			setup: func(t *testing.T, d string) {
 				commitIn(t, d, map[string]string{"app.py": "v1\n", "build/out.js": "o1\n"})
 				fixture(t, d, map[string]string{"node_modules/pkg/i.js": "i1\n"})
 			},
 			turns: []func(*testing.T, string){writes(map[string]string{
 				"build/out.js": "o2\n", "build/new.js": "n\n", "node_modules/pkg/i.js": "i2\n", "node_modules/new.js": "n\n"})},
-			want: map[string]string{"build/out.js": "modified"},
+			want: map[string]string{"build/out.js": "modified", "build/new.js": "added"},
 		},
 		{
 			name: "an ignored file the turn removes",
@@ -322,7 +335,7 @@ func TestRepoRulesOnEveryBackend(t *testing.T) {
 					got[f.Path] = f.Change
 				}
 				if !reflect.DeepEqual(got, row.want) {
-					t.Errorf("Review shows %v, want %v", got, row.want)
+					t.Errorf("Review shows %s, want %v", brief(got), row.want)
 				}
 				var names []string
 				for p := range row.want {
@@ -330,7 +343,7 @@ func TestRepoRulesOnEveryBackend(t *testing.T) {
 				}
 				sort.Strings(names)
 				if sets := changesetNames(t, s, last); !reflect.DeepEqual(sets, names) {
-					t.Errorf("the changeset Apply reads holds %v, want %v", sets, names)
+					t.Errorf("the changeset Apply reads holds %d paths, want %v", len(sets), names)
 				}
 				if n := runs(); row.gitRuns > 0 && n > row.gitRuns {
 					t.Errorf("%d git processes, want at most %d: git is asked per folder, never per file", n, row.gitRuns)
