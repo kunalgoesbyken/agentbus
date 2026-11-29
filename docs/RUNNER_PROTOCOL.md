@@ -180,7 +180,10 @@ its reference. File data goes through the server's blob store, by the hash of it
     attempt a fresh one when it starts, once it holds its address and before it serves anything;
     a taken attempt no runner started is queued again then instead, since nothing was spent,
     and its runner's `start` is answered stale. When it stops, its sweep stops before its address
-    closes.
+    closes. While it runs, a gap of more than half a lease since its queue was last touched (the
+    machine slept, or control stalled) is added to the lease of every taken or running attempt that
+    still had one, before any call judges a lease, since no runner could be heard in it. A runner
+    that is gone keeps only what its lease had left.
   - **The runner keeps no clock over an attempt.** It runs the turn until control answers that
     the attempt is no longer current (a heartbeat or any call answered stale or 404), and only
     then stops its agent. While control does not answer, from a restart of any length or a link
