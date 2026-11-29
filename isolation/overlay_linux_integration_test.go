@@ -159,7 +159,10 @@ func TestOverlayNeedsGitToOpen(t *testing.T) {
 	t.Setenv("PATH", t.TempDir())
 	workdir := filepath.Join(t.TempDir(), "worktrees")
 	b, _ := Get(Overlay)
-	_, err := b.Open(Request{ID: "job_1", Workdir: workdir, Folder: src, Ref: ref})
+	s, err := b.Open(Request{ID: "job_1", Workdir: workdir, Folder: src, Ref: ref})
+	if err == nil {
+		b.Close(s)
+	}
 	var unavailable *Unavailable
 	if err == nil || errors.As(err, &unavailable) {
 		t.Fatalf("open with no git answered %v, want a failure that is not Unavailable", err)
