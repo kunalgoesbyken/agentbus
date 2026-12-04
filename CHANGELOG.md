@@ -345,6 +345,18 @@ Keys work as before. The Settings tab Subscriptions is now Keys. A machine joins
   not hold it, a command on no list was not held, and Review did not list it. The gateway now reads
   the command of Bash and Monitor from one table. A Monitor watch of a WebSocket runs no command
   and is left alone.
+- **A Claude session you keep going no longer fails after its history is shortened** (#181). Once your
+  session passed the history budget, a step shortened old tool results and inputs or summarised old
+  turns, but the turns after them kept their signed `thinking` blocks. Claude checks each block
+  against what stood before it when the model made it, so Fable 5.2, Mythos 5.2 and Mythos 5.1
+  answered 400 ("The block is bound to a different conversation"), and Fable 5.1, Opus 5.5, Sonnet
+  5.5 and Haiku 5.5 may answer 400 or read reasoning made on text that has since changed. Every turn
+  you sent after that failed the same way, because it is built from the request that was sent. It
+  now leaves out the `thinking` and `redacted_thinking` blocks from the first message a step changed
+  on, and a reply that held only reasoning becomes a note. Thinking before that message stays, and so
+  does what the model makes after the step. The same holds when the standing context is put back
+  into a first message that lacks it, and when a tool you loaded in one turn is not offered in the
+  next. Codex and OpenCode reasoning is not touched.
 - **A shortened session keeps its standing rules.** When the history budget summarised a Claude
   Code session's first turn, the summary also replaced the context Claude Code puts in that
   message: `~/.claude/CLAUDE.md`, the memory index and the repo's `AGENTS.md`. The session then ran
